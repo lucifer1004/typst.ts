@@ -812,6 +812,7 @@ mod sync_tests {
         .unwrap();
         let resolved = resolved.expect("document position should resolve to source");
         assert_eq!(resolved.path, path);
+        assert_eq!(resolved.package, None);
         assert!(resolved.byte_offset <= source_offset);
         assert!(resolved.byte_offset >= source.find("Hello").unwrap());
     }

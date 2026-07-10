@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use reflexo_typst::compat::syntax::LinkedNodeExt;
 use reflexo_typst::{
-    debug_loc::SourceSpanOffset, BrowserCompilerFeat, TypstPagedDocument, WorldComputeGraph,
+    debug_loc::SourceSpanOffset, vfs::WorkspaceResolver, BrowserCompilerFeat, TypstPagedDocument,
+    WorldComputeGraph,
 };
 use serde::{Deserialize, Serialize};
 use typst::layout::{Abs, Frame, FrameItem, Point, Size};
@@ -94,8 +95,10 @@ fn resolve_source_location(
     let range = source.find(location.span)?.range();
     let byte_offset = range.start.saturating_add(location.offset).min(range.end);
     let package = match id.root() {
-        VirtualRoot::Project => None,
-        VirtualRoot::Package(spec) => Some(spec.to_string()),
+        VirtualRoot::Package(spec) if WorkspaceResolver::is_package_file(id) => {
+            Some(spec.to_string())
+        }
+        VirtualRoot::Project | VirtualRoot::Package(_) => None,
     };
 
     Some(SourceLocation {
