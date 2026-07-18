@@ -1,0 +1,188 @@
+name: toss::publish::web-compiler
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/toss-web-compiler-npm.yml
+      - scripts/*toss-web-compiler-package*.mjs
+      - toss/**
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified tarball to npm
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toss-web-compiler-npm
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Build and verify package
+    if: github.repository == 'pku-typst/typst.ts'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      package_name: ${{ steps.release.outputs.package_name }}
+      package_version: ${{ steps.release.outputs.package_version }}
+      dist_tag: ${{ steps.release.outputs.dist_tag }}
+    steps:
+      - name: Checkout release tooling
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          path: release-tools
+
+      - name: Read release contract
+        id: release
+        working-directory: release-tools
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const config = JSON.parse(fs.readFileSync('toss/web-compiler-release.json', 'utf8'));
+          const output = process.env.GITHUB_OUTPUT;
+          for (const name of ['package_name', 'package_version', 'dist_tag', 'source_revision']) {
+            const value = config[name];
+            if (typeof value !== 'string' || !value || value.includes('\n')) {
+              throw new Error(`Invalid release contract field: ${name}`);
+            }
+            fs.appendFileSync(output, `${name}=${value}\n`);
+          }
+          NODE
+
+      - name: Checkout compiler source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.release.outputs.source_revision }}
+          persist-credentials: false
+          path: source
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: 1.92.0
+          target: wasm32-unknown-unknown
+          cache-workspaces: source -> target
+          rustflags: ""
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.18.0
+          cache: yarn
+          cache-dependency-path: source/yarn.lock
+
+      - name: Test fork package tooling
+        run: node --test release-tools/scripts/prepare-toss-web-compiler-package.test.mjs
+
+      - name: Install pinned build tools
+        run: |
+          npm install --global yarn@1.22.22
+          cargo install wasm-pack --locked --version 0.13.1
+
+      - name: Install compiler dependencies
+        working-directory: source
+        run: yarn install --frozen-lockfile
+
+      - name: Build compiler package
+        working-directory: source
+        run: yarn --cwd packages/compiler build
+
+      - name: Stage fork package
+        run: |
+          node release-tools/scripts/prepare-toss-web-compiler-package.mjs \
+            --config release-tools/toss/web-compiler-release.json \
+            --source source \
+            --output staged-package
+
+      - name: Smoke test compiler package
+        run: |
+          node release-tools/scripts/smoke-test-toss-web-compiler-package.mjs \
+            --package staged-package \
+            --font source/assets/data/LibertinusSerif-Regular-subset.otf
+
+      - name: Pack and inspect tarball
+        run: |
+          mkdir packed
+          npm pack ./staged-package --dry-run --json > pack-dry-run.json
+          npm pack ./staged-package --pack-destination packed --json > pack.json
+          node <<'NODE'
+          const fs = require('node:fs');
+          const result = JSON.parse(fs.readFileSync('pack.json', 'utf8'));
+          if (!Array.isArray(result) || result.length !== 1 || !result[0].filename) {
+            throw new Error('npm pack did not produce exactly one tarball');
+          }
+          const names = result[0].files.map((file) => file.path).sort();
+          const expected = [
+            'LICENSE',
+            'README.md',
+            'TOSS-PROVENANCE.json',
+            'package.json',
+            'pkg/typst_ts_web_compiler.d.ts',
+            'pkg/typst_ts_web_compiler.mjs',
+            'pkg/typst_ts_web_compiler_bg.wasm',
+            'pkg/typst_ts_web_compiler_bg.wasm.d.ts',
+            'pkg/wasm-pack-shim.mjs'
+          ].sort();
+          if (JSON.stringify(names) !== JSON.stringify(expected)) {
+            throw new Error(`Unexpected tarball contents: ${names.join(', ')}`);
+          }
+          NODE
+
+      - name: Upload verified tarball
+        uses: actions/upload-artifact@v7
+        with:
+          name: toss-web-compiler-npm
+          path: |
+            packed/*.tgz
+            pack.json
+            staged-package/TOSS-PROVENANCE.json
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish package
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && needs.verify.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: npm-publish
+    steps:
+      - name: Download verified tarball
+        uses: actions/download-artifact@v8
+        with:
+          name: toss-web-compiler-npm
+          path: release
+
+      - name: Setup Node and npm registry
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.18.0
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Install trusted-publishing npm version
+        run: npm install --global npm@11.16.0
+
+      - name: Publish exact tarball
+        env:
+          PACKAGE_NAME: ${{ needs.verify.outputs.package_name }}
+          PACKAGE_VERSION: ${{ needs.verify.outputs.package_version }}
+          DIST_TAG: ${{ needs.verify.outputs.dist_tag }}
+        run: |
+          test "$(find release -name '*.tgz' -type f | wc -l)" -eq 1
+          if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version >/dev/null 2>&1; then
+            echo "$PACKAGE_NAME@$PACKAGE_VERSION is already published"
+            exit 0
+          fi
+          npm publish "$(find release -name '*.tgz' -type f)" --access public --tag "$DIST_TAG"
+          test "$(npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version)" = "$PACKAGE_VERSION"

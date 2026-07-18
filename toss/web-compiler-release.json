@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "package_name": "@pku-typst/typst-ts-web-compiler",
+  "package_version": "0.8.0-rc3-toss.1",
+  "dist_tag": "toss",
+  "source_repository": "https://github.com/pku-typst/typst.ts",
+  "source_revision": "b9c354ffda394880e7942888c832412fd4fa9156",
+  "source_directory": "packages/compiler",
+  "upstream_package_name": "@myriaddreamin/typst-ts-web-compiler",
+  "upstream_package_version": "0.8.0-rc3"
+}
