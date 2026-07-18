@@ -19,7 +19,6 @@ const PUBLISHED_FILES = [
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const PACKAGE_NAME = /^@[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
-const DIST_TAG = /^[a-z0-9][a-z0-9._-]*$/;
 
 function fail(message) {
   throw new Error(message);
@@ -52,7 +51,6 @@ export function parseReleaseConfig(value) {
 
   const packageName = requireString(value.package_name, "package_name");
   const packageVersion = requireString(value.package_version, "package_version");
-  const distTag = requireString(value.dist_tag, "dist_tag");
   const sourceRevision = requireString(value.source_revision, "source_revision").toLowerCase();
   const sourceDirectory = requireString(value.source_directory, "source_directory");
   const upstreamPackageName = requireString(value.upstream_package_name, "upstream_package_name");
@@ -60,7 +58,6 @@ export function parseReleaseConfig(value) {
 
   if (!PACKAGE_NAME.test(packageName)) fail("package_name must be a lowercase scoped npm name");
   if (!SEMVER.test(packageVersion)) fail("package_version must be valid SemVer");
-  if (!DIST_TAG.test(distTag)) fail("dist_tag is invalid");
   if (!/^[a-f0-9]{40}$/.test(sourceRevision)) fail("source_revision must be a full Git commit SHA");
   if (!PACKAGE_NAME.test(upstreamPackageName)) {
     fail("upstream_package_name must be a lowercase scoped npm name");
@@ -77,7 +74,6 @@ export function parseReleaseConfig(value) {
     schema: 1,
     packageName,
     packageVersion,
-    distTag,
     sourceRepository: normalizeRepository(value.source_repository),
     sourceRevision,
     sourceDirectory,
