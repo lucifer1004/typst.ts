@@ -148,7 +148,11 @@ jobs:
   publish:
     name: Publish package
     needs: verify
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && needs.verify.result == 'success'
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      inputs.publish &&
+      needs.verify.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
