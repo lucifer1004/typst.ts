@@ -30,7 +30,6 @@ jobs:
     outputs:
       package_name: ${{ steps.release.outputs.package_name }}
       package_version: ${{ steps.release.outputs.package_version }}
-      dist_tag: ${{ steps.release.outputs.dist_tag }}
     steps:
       - name: Checkout release tooling
         uses: actions/checkout@v7
@@ -46,7 +45,7 @@ jobs:
           const fs = require('node:fs');
           const config = JSON.parse(fs.readFileSync('toss/web-compiler-release.json', 'utf8'));
           const output = process.env.GITHUB_OUTPUT;
-          for (const name of ['package_name', 'package_version', 'dist_tag', 'source_revision']) {
+          for (const name of ['package_name', 'package_version', 'source_revision']) {
             const value = config[name];
             if (typeof value !== 'string' || !value || value.includes('\n')) {
               throw new Error(`Invalid release contract field: ${name}`);
@@ -181,7 +180,6 @@ jobs:
         env:
           PACKAGE_NAME: ${{ needs.verify.outputs.package_name }}
           PACKAGE_VERSION: ${{ needs.verify.outputs.package_version }}
-          DIST_TAG: ${{ needs.verify.outputs.dist_tag }}
         run: |
           registry_version() {
             npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version 2>/dev/null || true
@@ -193,7 +191,7 @@ jobs:
             exit 0
           fi
 
-          npm publish "$(find release -name '*.tgz' -type f)" --access public --tag "$DIST_TAG"
+          npm publish "$(find release -name '*.tgz' -type f)" --access public --tag latest
 
           # npm acknowledges a publish before every public registry reader has
           # necessarily observed the new immutable version. Bound that

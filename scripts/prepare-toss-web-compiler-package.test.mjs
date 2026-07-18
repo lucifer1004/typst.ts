@@ -59,7 +59,6 @@ async function fixture() {
       schema: 1,
       package_name: "@pku-typst/typst-ts-web-compiler",
       package_version: "0.8.0-rc3-toss.1",
-      dist_tag: "toss",
       source_repository: "https://github.com/pku-typst/typst.ts",
       source_revision: revision,
       source_directory: "packages/compiler",
