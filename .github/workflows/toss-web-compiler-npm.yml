@@ -183,10 +183,33 @@ jobs:
           PACKAGE_VERSION: ${{ needs.verify.outputs.package_version }}
           DIST_TAG: ${{ needs.verify.outputs.dist_tag }}
         run: |
+          registry_version() {
+            npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version 2>/dev/null || true
+          }
+
           test "$(find release -name '*.tgz' -type f | wc -l)" -eq 1
-          if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version >/dev/null 2>&1; then
+          if test "$(registry_version)" = "$PACKAGE_VERSION"; then
             echo "$PACKAGE_NAME@$PACKAGE_VERSION is already published"
             exit 0
           fi
+
           npm publish "$(find release -name '*.tgz' -type f)" --access public --tag "$DIST_TAG"
-          test "$(npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version)" = "$PACKAGE_VERSION"
+
+          # npm acknowledges a publish before every public registry reader has
+          # necessarily observed the new immutable version. Bound that
+          # eventual-consistency window instead of turning a successful publish
+          # into a false-negative workflow result.
+          for attempt in {1..16}; do
+            if test "$(registry_version)" = "$PACKAGE_VERSION"; then
+              echo "$PACKAGE_NAME@$PACKAGE_VERSION is visible in the registry"
+              exit 0
+            fi
+            if test "$attempt" -lt 16; then
+              echo "Waiting for registry visibility ($attempt/16)"
+              sleep 4
+            fi
+          done
+
+          echo "::error::$PACKAGE_NAME@$PACKAGE_VERSION is not visible after 60 seconds"
+          npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version || true
+          exit 1
